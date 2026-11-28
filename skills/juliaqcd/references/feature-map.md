@@ -1,21 +1,69 @@
 # JuliaQCD v1 feature map
 
 Checked against the default branches on 2026-11-06 (eigenvalue, I/O, and LatticeQCD compat entries against the installed source on 2026-11-07) (README, changes.md,
-docstrings, source). Regenerate for each release; do not trust this file for
-a newer version without checking.
+docstrings, source). On 2026-11-27 the changelogs and commits of the later
+registered releases were read, and the entries they touch were checked in
+their source (see "Changes after the versions checked"); entries they do
+not touch were not checked again. Regenerate for each release; do not trust
+this file for a newer version without checking.
 
 ## Versions
 
 Julia 1.11 and 1.12 (the versions the packages are tested with).
 
-| Package | Version checked | Lower bound for everything below |
-|---|---|---|
-| LatticeMatrices.jl | 1.2.9 | 1.2.8 |
-| Wilsonloop.jl | 0.1.5 | 0.1.5 |
-| Gaugefields.jl | 1.1.11 (NERSC I/O read in the 1.1.13 source) | 1.1.10 (learned link smearing since 1.1.7, NERSC I/O since 1.1.12) |
-| LatticeDiracOperators.jl | 1.1.4 (RHMC checked again on 1.1.6) | 1.1.4 (smeared-link HMC since 1.1.3, generalized domain-wall even-odd since 1.1.4) |
-| QCDMeasurements.jl | 1.0.1 | 1.0.1 (local densities) |
-| LatticeQCD.jl | 2.0.4 | 2.0 |
+| Package | Version checked | Latest registered (2026-11-27) | Lower bound for everything below |
+|---|---|---|---|
+| LatticeMatrices.jl | 1.2.9 | 1.2.11 | 1.2.8 |
+| Wilsonloop.jl | 0.1.5 | 0.1.5 | 0.1.5 |
+| Gaugefields.jl | 1.1.11 (NERSC I/O read in the 1.1.13 source) | 1.1.16 | 1.1.10 (learned link smearing since 1.1.7, NERSC I/O since 1.1.12, MILC I/O since 1.1.16) |
+| LatticeDiracOperators.jl | 1.1.4 (RHMC checked again on 1.1.6) | 1.1.8 | 1.1.4 (smeared-link HMC since 1.1.3, generalized domain-wall even-odd since 1.1.4) |
+| QCDMeasurements.jl | 1.0.1 (eigenvalues on 1.0.2) | 1.0.2 | 1.0.1 (local densities) |
+| LatticeQCD.jl | 2.0.4 | 2.0.5 | 2.0 |
+
+Use the latest registered versions. The scripts of these skills were last
+run on Gaugefields 1.1.13, LatticeDiracOperators 1.1.6, QCDMeasurements
+1.0.2, and LatticeMatrices 1.2.11 (`cost.md`); after an update, run
+`check_hmc.jl` and, for fermions, `check_fermion.jl` again.
+
+## Changes after the versions checked
+
+From the packages' changelogs (LatticeQCD and QCDMeasurements from their
+commits). These skills have not tested them.
+
+- LatticeMatrices 1.2.10: a zero boundary phase is a hopping wall in both
+  directions (Dirichlet in that direction). Nonzero phases, including
+  non-unit ones, multiply a forward wrap by φ and a backward wrap by 1/φ.
+- LatticeMatrices 1.2.11: the 3×3 Padé exponential no longer overflows to
+  NaN for Float32 SU(3) fields, the cause of the Float32 stout NaN;
+  Gaugefields 1.1.13 requires it.
+- Gaugefields 1.1.14: legacy `calc_smearedU` / `apply_smearing_U` keep every
+  returned layer independent of the temporary pool (a later forward call
+  overwrote one-layer stout results before).
+- Gaugefields 1.1.15: the SU(2) Kennedy–Pendleton heat bath now normalizes
+  the new link, restoring unit determinant (for ordinary staples the
+  difference was at rounding level). Zero or singular staples raise an
+  error instead of a silent result. Fixed-seed SU(2) and SU(3) heat-bath
+  chains differ from earlier versions bit by bit.
+- Gaugefields 1.1.16: MILC version 5 SU(3) I/O (`format=:milc`), marked
+  experimental by its authors (each load and save warns).
+- LatticeDiracOperators 1.1.5: RHMC tables and AlgRemez on macOS corrected
+  (above); `Initialize_pseudofermion_fields(U[1], "Wilson";
+  boundarycondition=...)` passes the keyword to the field (read in the
+  1.1.8 source), and a Wilson or clover operator whose `"boundarycondition"`
+  differs from the field's phases raises an error instead of using the
+  field's phases silently. Phases are limited to 0 and ±1 at this level.
+- LatticeDiracOperators 1.1.6: Wilson and clover actions can be evaluated
+  with `method_CG="cg"` (through D†D); before, this stopped with an error.
+- LatticeDiracOperators 1.1.8: the Wilson and clover force with a `factor`
+  other than 1 in the operator parameters was wrong before (it scaled as
+  factor⁻³ instead of factor⁻²); with the default factor = 1 it was right.
+  RHMC honors custom spectral bounds (the stored tables cover only
+  [0.0004, 64]; other ranges are generated with AlgRemez), and the shifted
+  CG checks the true residual of every shift.
+- QCDMeasurements 1.0.2: Wilson measurements pass their
+  `BoundaryCondition` to the fermion fields, including zero-phase walls.
+- LatticeQCD 2.0.5: fixes to measurement scheduling, TOML validation, and
+  the wizard's flow settings.
 
 LatticeQCD.jl 1.3 and earlier need Gaugefields 0.7 or older (before v1);
 LatticeQCD 2.0 needs Gaugefields 1.1.4 or later, LatticeDiracOperators
@@ -61,10 +109,12 @@ Higher packages depend on lower ones.
     `:ildg` (32 and 64 bit), `:bridge` (Bridge++ text), or `:nersc`
     (Gaugefields 1.1.12 or later; 4D SU(3) only; two-row or full matrices,
     32 or 64 bit, either byte order; the header's checksum, plaquette, and
-    link trace are checked on reading). The allocating
-    `load_configuration(file; format)` takes `:jld2` or `:nersc`. JLD2 can
-    be read back with a different process grid, device, or precision. No
-    openQCD or MILC format.
+    link trace are checked on reading), or `:milc` (Gaugefields 1.1.16 or
+    later; MILC version 5, SU(3); checksums checked on reading; experimental,
+    with a warning on each load and save; not tested here). The allocating
+    `load_configuration(file; format)` takes `:jld2` or `:nersc` (and
+    `:milc` from 1.1.16). JLD2 can be read back with a different process
+    grid, device, or precision. No openQCD format.
   - Enzyme automatic differentiation; learned link smearing (L-CNN, `LExp`).
   - Instanton initial configurations (SU(2) and embedded in SU(N)).
 - **LatticeDiracOperators.jl**: Wilson, Wilson–clover, staggered, HISQ,
@@ -80,11 +130,16 @@ Higher packages depend on lower ones.
     fail on macOS: use 1.1.6 or later. On 1.1.6 the regression tests for
     these passed (reported on 2026-11-10: the stored tables, new tables
     from AlgRemez on macOS, and the Nf = 1 and 2 forces against finite
-    differences). Untested here: before any use, compare the RHMC force
-    with a finite difference on a small lattice.
+    differences). 1.1.8 adds custom spectral bounds and true-residual
+    checks in the shifted CG; use 1.1.8 or later. RHMC actions and forces
+    exist for staggered and HISQ only; for Wilson-type fermions the parts
+    (`RHMC` tables, AlgRemez `calc_coefficients`, `shiftedcg`) are there,
+    and the action and force must be written. Untested here: before any
+    use, compare the RHMC force with a finite difference on a small lattice.
   - Solvers: CG, BiCG, BiCGStab, multishift CG.
   - Eigenvalues by the Sakurai–Sugiura method (`eigensystem`). In 1.1.4
-    (not checked again on 1.1.6) it stops for `GeneralFermion` operators, and its fixed acceptance
+    it stops for `GeneralFermion` operators (enabled in 1.1.5 according to
+    its changelog; not checked here), and its fixed acceptance
     threshold can discard correct eigenvalues. Untested here: compare with
     a dense diagonalization on a small lattice first.
   - `GeneralFermionAction` for a user-defined operator (force by Enzyme),
@@ -134,14 +189,20 @@ State these plainly; do not invent APIs for them.
   and staggered (the Hermitian γ₅D, domain wall): not checked.
   `eigensystem` from LatticeDiracOperators is the candidate, with the
   caveats above.
-- Readers for openQCD or MILC configurations, and NERSC before Gaugefields
-  1.1.12. Convert them to ILDG with another tool, or ask the JuliaQCD
-  developers.
-- Wilson fermion boundary phases through `Initialize_pseudofermion_fields`:
-  its `boundarycondition` keyword is dropped silently (always (1, 1, 1, −1)),
-  and the operator's `"boundarycondition"` parameter is not used; the
-  phases stored in the field act. `MesonCorrelatorMeasurement` accepts only
-  the default phases. See `juliaqcd-measure/references/mesons.md`.
+- Readers for openQCD configurations, NERSC before Gaugefields 1.1.12, and
+  MILC before 1.1.16. Convert them to ILDG with another tool, or ask the
+  JuliaQCD developers.
+- Wilson fermion boundary phases through `Initialize_pseudofermion_fields`
+  in LatticeDiracOperators 1.1.4: its `boundarycondition` keyword is
+  dropped silently (always (1, 1, 1, −1)), and the operator's
+  `"boundarycondition"` parameter is not used; the phases stored in the
+  field act. Fixed in 1.1.5 (above). `MesonCorrelatorMeasurement` in
+  QCDMeasurements 1.0.1 accepts only the default phases; 1.0.2 passes them
+  on (not checked here). See `juliaqcd-measure/references/mesons.md`.
+- Boundary phases other than 0 and ±1, and a chemical potential, in
+  LatticeDiracOperators: not available. LatticeMatrices itself accepts
+  non-unit phases (above). A chemical potential is added by the user, for
+  example as a time-direction correction to the standard operator.
 - U(1) outside 2 dimensions is not documented (the code does not forbid
   4D, and tests use it). Heat bath and overrelaxation need Nc ≥ 2.
 - A public random gauge transformation.

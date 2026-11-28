@@ -24,15 +24,19 @@ the hopping term, and whether κ or m₀ is quoted.
 ## Traps found while writing the checks
 
 - The boundary phases that act are those stored in the fermion field.
+  In LatticeDiracOperators 1.1.4,
   `Initialize_pseudofermion_fields(U[1], "Wilson"; boundarycondition=...)`
   drops the keyword and always gives (1, 1, 1, −1), and the
   `"boundarycondition"` entry of the operator parameters is not used. No
-  error is raised. `fermion_field` in `fermion_common.jl` calls
+  error is raised. From 1.1.5 the keyword reaches the field and a
+  mismatched operator entry raises an error (changelog; not tested here).
+  `fermion_field` in `fermion_common.jl` calls
   `Initialize_WilsonFermion(U[1]; nowing=true, boundarycondition=...)`,
-  which does honor it, and checks `x.f.phases`.
-- `MesonCorrelatorMeasurement` accepts only the default phases: anything
-  else stops with an AssertionError when measured. Antiperiodic time is the
-  usual choice, so this rarely matters.
+  which honors it in every version, and checks `x.f.phases`.
+- `MesonCorrelatorMeasurement` in QCDMeasurements 1.0.1 accepts only the
+  default phases: anything else stops with an AssertionError when measured.
+  1.0.2 passes the phases on to the fermion fields (its commits; not tested
+  here). Antiperiodic time is the usual choice, so this rarely matters.
 - `eps_CG` bounds the squared residual. With the QCDMeasurements default
   1e-14 the true relative residual is about 1e-7, enough for most
   correlators but visible against a 1e-9 comparison. The scripts here use

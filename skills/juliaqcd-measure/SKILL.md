@@ -136,7 +136,8 @@ another code or a paper.
    exceptional configurations near κ_c, which depends on β and c_SW. Take
    both from the user or a paper they name (entry skill, "Values from the
    literature"). Fermion boundary phases are periodic in space and
-   antiperiodic in time; QCDMeasurements 1.0.1 accepts nothing else.
+   antiperiodic in time; QCDMeasurements 1.0.1 accepts nothing else (1.0.2
+   passes other phases on, untested here).
    Channel names: the pion is `pseudoscalar`, the rho is `vector_1`,
    `vector_2`, `vector_3` (averaged by the analysis), and `axial_4` is the
    one the PCAC relation uses; all 16 are in `references/mesons.md`.

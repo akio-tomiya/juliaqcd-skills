@@ -24,10 +24,11 @@ end
 A Wilson fermion field on the lattice of `U` with boundary phases `bc`.
 
 In LatticeDiracOperators 1.1 the phases that act are those stored in the
-field (`x.f.phases`). The `"boundarycondition"` entry of the operator's
-parameters is not used, and `Initialize_pseudofermion_fields(U[1], "Wilson";
-boundarycondition=...)` drops the keyword and always gives (1, 1, 1, −1).
-Hence the direct constructor here.
+field (`x.f.phases`). In 1.1.4 the `"boundarycondition"` entry of the
+operator's parameters is not used, and `Initialize_pseudofermion_fields(U[1],
+"Wilson"; boundarycondition=...)` drops the keyword and always gives
+(1, 1, 1, −1); from 1.1.5 the keyword is passed on and a mismatch raises an
+error. The direct constructor here works in every version.
 """
 function fermion_field(U; bc=(1, 1, 1, -1))
     x = LatticeDiracOperators.Dirac_operators.Initialize_WilsonFermion(U[1];
