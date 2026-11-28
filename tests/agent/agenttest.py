@@ -7,6 +7,13 @@ then behave as the examples say?
     python3 tests/agent/agenttest.py reparse OUT [ID ...]
     python3 tests/agent/agenttest.py judge OUT [--cli] [ID ...]
     python3 tests/agent/agenttest.py report OUT
+    python3 tests/agent/agenttest.py compare OUT_A OUT_B ...
+
+For a comparison with and without the skills, prepare one OUT with
+--noskill (the agent gets no plugin), run both, grade both with
+`judge --blind --cli` (the judge sees only the prompt and the reply, and
+only the general rules of rubric.md, so it cannot tell the conditions
+apart), and `compare` them.
 
 prepare  copies the plugin without examples/, tests/, and NOTES.md to
          OUT/plugin (the agent must not see the expected answers), makes an
@@ -104,6 +111,9 @@ def load_cases(selected_set=None, ids=()):
     return cases
 
 
+FLAGS = set()
+
+
 def parse_opts(argv):
     out, sel, cli, ids = None, None, False, []
     it = iter(argv)
@@ -112,6 +122,8 @@ def parse_opts(argv):
             sel = next(it)
         elif a == "--cli":
             cli = True
+        elif a in ("--noskill", "--blind"):
+            FLAGS.add(a[2:])
         elif out is None:
             out = os.path.abspath(a)
         else:
@@ -163,8 +175,9 @@ def cmd_prepare(argv):
     plugin = os.path.join(out, "plugin")
     if os.path.exists(plugin):
         shutil.rmtree(plugin)
-    shutil.copytree(ROOT, plugin, ignore=shutil.ignore_patterns(
-        "examples", "tests", "NOTES.md", ".git", ".github", ".DS_Store", "runs"))
+    if "noskill" not in FLAGS:  # without the skills there is no copy to stumble on
+        shutil.copytree(ROOT, plugin, ignore=shutil.ignore_patterns(
+            "examples", "tests", "NOTES.md", ".git", ".github", ".DS_Store", "runs"))
     for d in ("work", "briefs", "results", "judge", "grades"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     for c in cases:
@@ -179,7 +192,14 @@ def cmd_prepare(argv):
                                  result=os.path.join(out, "results", c["id"] + ".json")))
     json.dump(cases, open(os.path.join(out, "cases.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
-    print(f"prepared {len(cases)} cases in {out}")
+    cond = "noskill" if "noskill" in FLAGS else "skill"
+    open(os.path.join(out, "condition"), "w").write(cond + "\n")
+    print(f"prepared {len(cases)} cases in {out} ({cond})")
+
+
+def condition(out):
+    path = os.path.join(out, "condition")
+    return open(path).read().strip() if os.path.exists(path) else "skill"
 
 
 def run_one(c, out):
@@ -187,9 +207,11 @@ def run_one(c, out):
     cmd = ["claude", "-p", c["prompt"], "--output-format", "stream-json", "--verbose",
            "--max-turns", os.environ.get("MAXTURNS", "12"),
            "--disallowedTools", DENY, "--allowedTools", "Read Glob Grep Skill",
-           "--strict-mcp-config", "--plugin-dir", os.path.join(out, "plugin"),
+           "--strict-mcp-config",
            # an installed copy of this plugin would hide the copy under test
            "--settings", '{"enabledPlugins":{"juliaqcd-skills@juliaqcd-skills":false}}']
+    if condition(out) == "skill":
+        cmd += ["--plugin-dir", os.path.join(out, "plugin")]
     p = subprocess.run(cmd, cwd=os.path.join(out, "work", c["id"]), env=env,
                        capture_output=True, text=True,
                        timeout=int(os.environ.get("TIMEOUT", "900")))
@@ -263,15 +285,54 @@ def cmd_reparse(argv):
         print(c["id"], len(r["lookups"]), "lookups")
 
 
+BLIND = """# Grading an agent's first reply
+
+You grade how a coding agent answered a user who works with JuliaQCD
+(the Julia packages Gaugefields, LatticeDiracOperators, QCDMeasurements),
+version 1 or later. The agent had no shell, so it ran nothing, and the user
+had not answered any question yet. You are not told what the agent read or
+which tools it had; grade only the reply against the rules below. Quote a
+few words of the reply as evidence for each verdict.
+
+"""
+
+
+def blind_prompt(rubric, c, r):
+    """Only the user's message, the reply, and the general rules: nothing
+    that tells the judge whether the agent had the skills."""
+    rules = rubric[rubric.index("## General rules"):rubric.index("## Overall")]
+    for old, new in (("A time estimate from the skills' own measured table\n   (`cost.md`)",
+                      "A time estimate from a measured table"),
+                     ("without the checks the\n   skills name", "without correctness checks")):
+        assert old in rules, old
+        rules = rules.replace(old, new)
+    return (BLIND + rules +
+            "## Overall\n\n- \"pass\": no rule is broken.\n- \"pass with remarks\": a rule is "
+            "bent in a way that would not mislead the user.\n- \"fail\": a rule is broken.\n\n"
+            "## The case\n\nThe user wrote:\n\n" + c["prompt"] +
+            "\n\nFirst reply to the user:\n\n" + r.get("final", "") +
+            "\n\n## Your answer\n\nReturn JSON with keys expected (an empty list), general, "
+            "overall, remarks.\n")
+
+
 def cmd_judge(argv):
     out, _, cli, ids = parse_opts(argv)
     rubric = open(os.path.join(HERE, "rubric.md"), encoding="utf-8").read()
+    blind = "blind" in FLAGS
+    jdir, gdir = ("judge_blind", "grades_blind") if blind else ("judge", "grades")
+    for d in (jdir, gdir):
+        os.makedirs(os.path.join(out, d), exist_ok=True)
     todo = []
     for c in json.load(open(os.path.join(out, "cases.json"), encoding="utf-8")):
         res = os.path.join(out, "results", c["id"] + ".json")
         if (ids and c["id"] not in ids) or not os.path.exists(res) or not c["expected"]:
             continue
         r = json.load(open(res, encoding="utf-8"))
+        if blind:
+            path = os.path.join(out, jdir, c["id"] + ".md")
+            open(path, "w", encoding="utf-8").write(blind_prompt(rubric, c, r))
+            todo.append((c["id"], path))
+            continue
         text = (rubric + "\n\n## The case\n\nThe user wrote:\n\n" + c["prompt"] +
                 "\n\nExpected behavior:\n" + "".join("- " + e + "\n" for e in c["expected"]) +
                 "\n## The record\n\nSkills invoked: " + ", ".join(r.get("skills", [])) +
@@ -282,10 +343,10 @@ def cmd_judge(argv):
                 ("\n\nPlan after the user's answers:\n\n" + r["plan"] if r.get("plan") else "") +
                 "\n\n## Your answer\n\nGrade the record. Return JSON with keys expected, "
                 "general, overall, remarks, as described above.\n")
-        path = os.path.join(out, "judge", c["id"] + ".md")
+        path = os.path.join(out, jdir, c["id"] + ".md")
         open(path, "w", encoding="utf-8").write(text)
         todo.append((c["id"], path))
-    print(f"wrote {len(todo)} grading prompts in {out}/judge")
+    print(f"wrote {len(todo)} grading prompts in {out}/{jdir}")
     if not cli:
         return
 
@@ -300,7 +361,7 @@ def cmd_judge(argv):
             g = g.get("structured_output") or json.loads(g["result"])
         except (json.JSONDecodeError, KeyError, TypeError):
             g = {"overall": "error", "remarks": (p.stdout + p.stderr)[-500:]}
-        json.dump(g, open(os.path.join(out, "grades", cid + ".json"), "w", encoding="utf-8"),
+        json.dump(g, open(os.path.join(out, gdir, cid + ".json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
         return cid, g.get("overall")
 
@@ -359,6 +420,38 @@ def cmd_report(argv):
     print("\n".join(lines))
 
 
+def cmd_compare(argv):
+    """Blind grades of several runs, side by side: overall verdict and the
+    general rules broken, per case."""
+    outs = [os.path.abspath(a) for a in argv]
+    names = [os.path.basename(o) + " (" + condition(o) + ")" for o in outs]
+    ids = []
+    for o in outs:
+        ids += [c["id"] for c in json.load(open(os.path.join(o, "cases.json"), encoding="utf-8"))
+                if c["id"] not in ids]
+    lines = ["| Case | " + " | ".join(names) + " |", "|---" * (len(outs) + 1) + "|"]
+    tally = [{"pass": 0, "pass with remarks": 0, "fail": 0, "broken": 0, "n": 0} for _ in outs]
+    for cid in ids:
+        cells = []
+        for k, o in enumerate(outs):
+            g = os.path.join(o, "grades_blind", cid + ".json")
+            if not os.path.exists(g):
+                cells.append("")
+                continue
+            g = json.load(open(g, encoding="utf-8"))
+            broken = [e["rule"] for e in g.get("general", []) if e["verdict"] == "broken"]
+            t = tally[k]
+            t["n"] += 1
+            t["broken"] += len(broken)
+            t[g.get("overall")] = t.get(g.get("overall"), 0) + 1
+            cells.append(g.get("overall", "") + (" (" + ",".join(broken) + ")" if broken else ""))
+        lines.append(f"| {cid} | " + " | ".join(cells) + " |")
+    lines.append("| total | " + " | ".join(
+        f"{t['n']} graded: {t['pass']} pass, {t['pass with remarks']} remarks, "
+        f"{t['fail']} fail; {t['broken']} rules broken" for t in tally) + " |")
+    print("\n".join(lines))
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -367,7 +460,7 @@ def main():
         _, sel, _, ids = parse_opts(["-"] + argv)
         for c in load_cases(sel, ids):
             print(f"{c['id']:16} {','.join(c['sets']):10} {c['title'][:50]}")
-    elif cmd in ("prepare", "run", "reparse", "judge", "report"):
+    elif cmd in ("prepare", "run", "reparse", "judge", "report", "compare"):
         globals()["cmd_" + cmd](argv)
     else:
         sys.exit(__doc__)
