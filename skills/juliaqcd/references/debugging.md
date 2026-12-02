@@ -23,8 +23,8 @@ suspect to test.
   `juliaqcd-generate` (HMC) and `juliaqcd-measure` (measurements, Wilson
   and clover operators) gives the likely cause of each failing check.
 - Low acceptance: `juliaqcd-generate`, "Low acceptance".
-- The user's own HMC, force, or operator: `juliaqcd-extend`, "Checking the
-  user's own code".
+- An HMC, force, or operator written by the user, or by you during the
+  task: `juliaqcd-extend`, "Checking the user's code or your own".
 - `UndefVarError` for an old name, `MethodError` from inside a package, or
   a result that changed after an update: `juliaqcd-setup`. A run that does
   not start, a GPU that is not found, or warnings at load time:

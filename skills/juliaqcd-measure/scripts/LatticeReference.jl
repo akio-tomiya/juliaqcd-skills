@@ -21,17 +21,28 @@ Conventions (the same as Gaugefields and QCDMeasurements v1):
   U_μ(x) times the sum of its 2(d − 1) staples and P the projection on the
   Lie algebra (TA for SU(N)); integrated with his third-order Runge–Kutta
   scheme (M. Lüscher, JHEP 08 (2010) 071, arXiv:1006.4518, appendix C).
+- rectangle: average of Re tr R / n over sites, planes μ < ν, and both
+  orientations (2 × 1 and 1 × 2) of the rectangle in each plane;
+- plaquette + rectangle action (Iwasaki, Symanzik, DBW2):
+  S = β Σ_x [c0 Σ_{μ<ν} (1 − Re tr P / n) + c1 Σ_{μ<ν, 2 orientations}
+  (1 − Re tr R / n)], with c0 = 1 − 8 c1 unless given; sampled by
+  `metropolis_sweep!`, a single-link Metropolis update written from the
+  loops directly (no staples shared with the production code). Needs every
+  extent ≥ 3, so that no rectangle contains the same link twice.
 """
 module LatticeReference
 
 using LinearAlgebra
+using Random
 
 export from_host, to_host, lattice_size, colors,
     line, plaquette, wilson_loop, wilson_loops,
     traceless_antihermitian, clover_field_strength,
     energy_plaquette, energy_clover, topological_charge_clover,
     staple_sum, flow_force, flow_step, flow,
-    gauge_transform
+    gauge_transform,
+    rectangle, rectangle_action, rectangle_staple, metropolis_sweep!,
+    cold_field
 
 const Field = Vector{<:AbstractArray{<:AbstractMatrix}}
 
@@ -210,6 +221,113 @@ end
 function gauge_transform(U, g)
     L = lattice_size(U)
     return [[g[x] * U[μ][x] * g[shift(x, μ, 1, L)]' for x in sites(U)] for μ in eachindex(U)]
+end
+
+"Unit links on a lattice of size `L`, `n × n` matrices."
+cold_field(L, n) = [[Matrix{ComplexF64}(I, n, n) for _ in CartesianIndices(Tuple(L))] for _ in 1:length(L)]
+
+function check_extents(U)
+    all(>=(3), lattice_size(U)) ||
+        throw(ArgumentError("rectangles need every extent ≥ 3; got $(lattice_size(U))"))
+end
+
+"Average of Re tr R / n over sites, planes μ < ν, and both orientations."
+function rectangle(U)
+    check_extents(U)
+    d = length(U)
+    n = colors(U)
+    s = 0.0
+    for x in sites(U), μ in 1:d, ν in μ+1:d
+        s += real(tr(line(U, x, ((μ, 2), (ν, 1), (μ, -2), (ν, -1)))))
+        s += real(tr(line(U, x, ((μ, 1), (ν, 2), (μ, -1), (ν, -2)))))
+    end
+    return s / (n * length(sites(U)) * d * (d - 1))
+end
+
+"""
+    rectangle_action(U, beta, c1; c0 = 1 - 8c1)
+
+S = β Σ_x [c0 Σ_{μ<ν} (1 − Re tr P / n) + c1 Σ_{μ<ν, 2 orientations}
+(1 − Re tr R / n)], the total action (not per site).
+"""
+function rectangle_action(U, beta, c1; c0=1 - 8c1)
+    d = length(U)
+    V = length(sites(U))
+    np = d * (d - 1) ÷ 2
+    return beta * (c0 * V * np * (1 - plaquette(U)) + c1 * V * 2np * (1 - rectangle(U)))
+end
+
+"""
+    rectangle_staple(U, x, μ, c0, c1)
+
+The matrix A with S = −(β/n) Re tr(U_μ(x) A) + (terms without U_μ(x)) for the
+plaquette + rectangle action. Each closed loop through U_μ(x) is written as
+U_μ(x) followed by a path from x + μ back to x: per ν ≠ μ, 2 plaquettes and
+6 rectangles (2 × 1 with U_μ(x) as the first or the second μ link, on either
+side, and 1 × 2 on either side).
+"""
+function rectangle_staple(U, x, μ, c0, c1)
+    L = lattice_size(U)
+    n = colors(U)
+    y = shift(x, μ, 1, L)
+    P = zeros(ComplexF64, n, n)
+    R = zeros(ComplexF64, n, n)
+    for ν in eachindex(U)
+        ν == μ && continue
+        for s in (1, -1)
+            P += line(U, y, ((ν, s), (μ, -1), (ν, -s)))
+            R += line(U, y, ((μ, 1), (ν, s), (μ, -2), (ν, -s)))   # U_μ(x) first of the long side
+            R += line(U, y, ((ν, s), (μ, -2), (ν, -s), (μ, 1)))   # U_μ(x) second of the long side
+            R += line(U, y, ((ν, 2s), (μ, -1), (ν, -2s)))         # long side along ν
+        end
+    end
+    return c0 * P + c1 * R
+end
+
+"Random SU(n) element exp(i ε H), H Hermitian traceless with Gaussian entries; X and X⁻¹ are equally likely."
+function near_identity(rng, n, ε)
+    A = randn(rng, ComplexF64, n, n)
+    H = (A + A') / 2
+    H -= (tr(H) / n) * I
+    return exp((im * ε) * H)
+end
+
+"Nearest unitary matrix with determinant 1 (polar decomposition, then the phase of the determinant removed)."
+function project_su(W)
+    F = svd(W)
+    Q = F.U * F.Vt
+    return Q / det(Q)^(1 / size(Q, 1))
+end
+
+"""
+    metropolis_sweep!(U, beta, c1, rng; c0 = 1 - 8c1, hits = 8, width = 0.4)
+
+One sweep of single-link Metropolis for the plaquette + rectangle action:
+links in a fixed order, `hits` proposals U → X U per link (X from
+`near_identity`), each accepted with probability min(1, exp(−ΔS)). Returns the
+acceptance rate. Speed is not a goal (about 0.1 s per sweep on 4⁴ SU(3)).
+"""
+function metropolis_sweep!(U, beta, c1, rng; c0=1 - 8c1, hits=8, width=0.4)
+    check_extents(U)
+    n = colors(U)
+    acc = 0
+    for μ in eachindex(U), x in sites(U)
+        A = rectangle_staple(U, x, μ, c0, c1)
+        W = U[μ][x]
+        s_old = real(tr(W * A))
+        for _ in 1:hits
+            Wn = near_identity(rng, n, width) * W
+            s_new = real(tr(Wn * A))
+            dS = -(beta / n) * (s_new - s_old)
+            if dS <= 0 || rand(rng) < exp(-dS)
+                W = Wn
+                s_old = s_new
+                acc += 1
+            end
+        end
+        U[μ][x] = project_su(W)
+    end
+    return acc / (hits * length(U) * length(sites(U)))
 end
 
 end # module

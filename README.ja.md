@@ -6,9 +6,10 @@ Julia の格子ゲージ理論のパッケージ群 [JuliaQCD](https://github.co
 
 まだ作り始めたばかりの版です。今は次のものが動き、試験も済んでいます。ほかのスキルには手順だけが書いてあり、試験済みの台本はまだありません。スキル自身の試験のやり方は [tests/README.md](tests/README.md)（英語）にあります。
 
-- 純ゲージの HMC、Nf = 2 の Wilson と clover のフェルミオンの HMC（stout スメアしたリンクの上でも）、生成の質の監視（`juliaqcd-generate`）
-- 測定。純ゲージのグラディエントフローと t0・w0、Wilson ループと静的ポテンシャル。クエンチ近似での Wilson と clover のクォークによるメソンの相関関数と有効質量（`juliaqcd-measure`）
-- ゲージ群の参照実装と検査（`juliaqcd-extend`）
+- 純ゲージの HMC（Wilson、Iwasaki、Symanzik、DBW2 の作用）、Nf = 2 の Wilson と clover のフェルミオンの HMC（stout スメアしたリンクの上でも）、staggered の HMC（Nf = 4 と、RHMC で Nf = 2 と 1）、生成の質の監視（`juliaqcd-generate`）
+- 測定。純ゲージのグラディエントフローと t0・w0、Wilson ループと静的ポテンシャル。Wilson と clover のクォークによるメソンの相関関数と有効質量（クエンチと Nf = 2 の配位で）。staggered のメソンの相関関数とカイラル凝縮。Wilson、clover、staggered の Dirac 演算子の固有値（`juliaqcd-measure`）
+- ゲージ群の参照実装と検査。JuliaQCD v1 に無い overlap 演算子を利用者が JuliaQCD の部品で組んだときの検査（`juliaqcd-extend`）
+- どの検査も、結果を JSON で書き出せる（`json=<path>`）
 
 ## 何をするものか
 

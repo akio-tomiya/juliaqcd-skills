@@ -1,6 +1,8 @@
 # Checks that the pure-gauge measurements and the gradient flow are correct
 # on a small lattice, before measuring an ensemble. Each check prints PASS or
 # FAIL; exit code 1 on any FAIL.
+# json=<path> also writes every check, with its numbers, to a JSON file
+# (CheckReport.jl in juliaqcd-extend).
 #
 #   julia --project=ENV check_measure.jl colors=3 lattice=4,4,4,4
 #   julia --project=ENV check_measure.jl colors=2 lattice=4,4,6
@@ -37,6 +39,8 @@ include(joinpath(@__DIR__, "LatticeReference.jl"))
 import .LatticeReference as LR
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "CheckReport.jl"))
+using .CheckReport
 
 const RESULTS = Tuple{String,Bool,String}[]
 
@@ -49,8 +53,9 @@ const RESULTS = Tuple{String,Bool,String}[]
 #   flow_euler        first-order (Euler) flow integrator
 const MUTATION = Ref("none")
 
-function record(name, ok, detail)
+function record(name, ok, detail; values...)
     push!(RESULTS, (name, ok, detail))
+    record_check!(name, ok, detail; values...)
     println("  ", ok ? "PASS" : "FAIL", "  ", rpad(name, 52), detail)
     flush(stdout)
 end
@@ -151,7 +156,7 @@ end
 
 function main(args)
     a = parse_args(args)
-    check_keys(a, ("colors", "lattice", "mutation", "seed", "workdir"))
+    check_keys(a, ("colors", "json", "lattice", "mutation", "seed", "workdir"))
     colors = getarg(a, "colors", 3)
     lattice = getarg(a, "lattice", (4, 4, 4, 4))
     seed = getarg(a, "seed", 2024)
@@ -184,14 +189,16 @@ function main(args)
     set_links!(U, LR.to_host(F), joinpath(workdir, "rough.jld2"))
     back = host_links(U, joinpath(workdir, "back.jld2"))
     rt = maxdiff_links(back, LR.to_host(F))
-    record("links round trip", rt == 0, @sprintf("max |ΔU| = %.1e", rt))
-    record("cold field: W = 1, P = 1, E = 0, Q = 0", cold_ok, @sprintf("max deviation %.1e", dev))
+    record("links round trip", rt == 0, @sprintf("max |ΔU| = %.1e", rt);
+        max_dU=rt, tolerance=0.0)
+    record("cold field: W = 1, P = 1, E = 0, Q = 0", cold_ok, @sprintf("max deviation %.1e", dev);
+        max_deviation=dev, tolerance=1e-12)
 
     # 3. t = 0 against the reference
     jq = juliaqcd_t0(U, wm, fm0)
     ref = reference_t0(F, Rmax, Tmax)
     worst, detail = compare(jq, ref)
-    record("t = 0 equals the reference", worst <= tol, detail)
+    record("t = 0 equals the reference", worst <= tol, detail; max_difference=worst, tolerance=tol)
 
     # 4. gauge invariance at t = 0
     g = [random_element(rng, G) for _ in CartesianIndices(L)]
@@ -200,7 +207,7 @@ function main(args)
     set_links!(Ug, LR.to_host(Fg), joinpath(workdir, "gauge.jld2"))
     jqg = juliaqcd_t0(Ug, wm, fm0)
     worst, detail = compare(jqg, jq)
-    record("gauge invariance at t = 0", worst <= tol, detail)
+    record("gauge invariance at t = 0", worst <= tol, detail; max_difference=worst, tolerance=tol)
 
     # 5. flowed links against the reference
     nflow, ε = 10, 0.02
@@ -209,7 +216,8 @@ function main(args)
     Fref5 = LR.flow(F, ε, 5)
     Fref10 = LR.flow(Fref5, ε, 5)
     dl = maxdiff_links(host_links(Uf, joinpath(workdir, "flowed.jld2")), LR.to_host(Fref10))
-    record("flowed links equal the reference (t = $(nflow * ε))", dl <= tol, @sprintf("max |ΔU| = %.1e", dl))
+    record("flowed links equal the reference (t = $(nflow * ε))", dl <= tol, @sprintf("max |ΔU| = %.1e", dl);
+        max_dU=dl, tolerance=tol)
 
     # 6. E(t), Q(t) along the flow against the reference
     f = measure_flow_checked(fm0, U)
@@ -225,7 +233,8 @@ function main(args)
         detail *= @sprintf(", E clover %.1e, Q clover %.1e", dC, dQ)
     end
     record("E(t), Q(t) equal the reference", times_ok && worst <= tol,
-        times_ok ? detail : "flow times $(f.t) ≠ [0, 0.1, 0.2]")
+        times_ok ? detail : "flow times $(f.t) ≠ [0, 0.1, 0.2]";
+        max_difference=worst, tolerance=tol, flow_times_ok=times_ok)
 
     # 7. gauge invariance along the flow
     fg = measure_flow_checked(fm0, Ug)
@@ -234,7 +243,8 @@ function main(args)
         worst = max(worst, maxdiff(fg.E_clover, f.E_clover), maxdiff(fg.Q_clover, f.Q_clover),
             maxdiff(fg.Q_improved, f.Q_improved))
     end
-    record("gauge invariance along the flow", worst <= tol, @sprintf("max difference %.1e", worst))
+    record("gauge invariance along the flow", worst <= tol, @sprintf("max difference %.1e", worst);
+        max_difference=worst, tolerance=tol)
 
     # 8. order of the integrator: E(t = 0.4) with ε = 0.1, 0.05, 0.025, 0.0125
     planes = d * (d - 1) ÷ 2
@@ -247,7 +257,8 @@ function main(args)
     diffs = abs.(Base.diff(Es))
     slopes = log2.(diffs[1:end-1] ./ diffs[2:end])
     record("flow integrator is third order", all(s -> 2.6 <= s <= 3.4, slopes),
-        "slopes " * join((@sprintf("%.2f", s) for s in slopes), ", ") * " (expect 3)")
+        "slopes " * join((@sprintf("%.2f", s) for s in slopes), ", ") * " (expect 3)";
+        slopes=slopes, slope_range=[2.6, 3.4])
 
     # 9. monotone decrease of the action along the flow, hot start
     H = haar_field(rng, G, L, d)
@@ -257,13 +268,15 @@ function main(args)
     fh = measure_flow_checked(fmh, Uh)
     dS = Base.diff(fh.E_plaq)
     record("flow lowers the action (hot start, t ≤ 1)", all(<(0), dS),
-        @sprintf("E: %.3f → %.3f, largest step %.1e", fh.E_plaq[1], fh.E_plaq[end], maximum(dS)))
+        @sprintf("E: %.3f → %.3f, largest step %.1e", fh.E_plaq[1], fh.E_plaq[end], maximum(dS));
+        largest_step=maximum(dS), E_start=fh.E_plaq[1], E_end=fh.E_plaq[end])
 
     # 10. links in SU(N) after the flow
     run_flow!(Uh, 0.02, 50)
     hl = host_links(Uh, joinpath(workdir, "hotflowed.jld2"))
     res = maximum(maximum(maximum(ingroup_residual(G, l[:, :, I])[[:unitarity, :determinant]]) for I in CartesianIndices(L)) for l in hl)
-    record("links stay in SU($N) after the flow", res <= 1e-12, @sprintf("max residual %.1e", res))
+    record("links stay in SU($N) after the flow", res <= 1e-12, @sprintf("max residual %.1e", res);
+        max_residual=res, tolerance=1e-12)
 
     # 11. t0 and w0 on a synthetic E(t) = A + B t, plus noise on 20 configurations
     A, B, c = 0.15, 0.12, 0.3
@@ -281,11 +294,12 @@ function main(args)
     exact = max(abs(mine.t0 / t0x - 1), abs(mine.w0 / w0x - 1))
     record("t0, w0: two implementations and exact values", agree <= 1e-12 && exact <= 1e-3,
         @sprintf("t0 = %.5f (exact %.5f), w0 = %.5f (exact %.5f), implementations differ by %.1e",
-            mine.t0, t0x, mine.w0, w0x, agree))
+            mine.t0, t0x, mine.w0, w0x, agree);
+        t0=mine.t0, t0_exact=t0x, w0=mine.w0, w0_exact=w0x, implementations_differ=agree, relative_error=exact)
 
     ok = all(r -> r[2], RESULTS)
     println(ok ? "ALL PASS" : "SOME CHECKS FAILED")
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_measure") ? 0 : 1)

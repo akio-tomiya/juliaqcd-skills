@@ -5,11 +5,14 @@
 #   julia check_group.jl Sp 4      # USp(4); the argument is the matrix size
 #   julia check_group.jl G2
 #   julia check_group.jl all
+#   julia check_group.jl SU 3 json=group.json   # also write the checks as JSON
 #
 # Exit code 0 when every check passes, 1 otherwise.
 
 include(joinpath(@__DIR__, "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "CheckReport.jl"))
+using .CheckReport
 
 const ALL = [SU(2), SU(3), SU(4), SO(3), SO(4), SO(5), Sp(4), Sp(6), G2()]
 
@@ -27,11 +30,16 @@ end
 
 function main(args)
     ok = true
-    for G in parse_group(args)
-        ok &= print_checks(G, run_checks(G))
+    for G in parse_group(filter(a -> !startswith(a, "json="), args))
+        results = run_checks(G)
+        ok &= print_checks(G, results)
+        for r in results
+            record_check!("$G: $(r.name)", r.passed, "$(round(r.value; sigdigits=3)) (tol $(r.tolerance))";
+                value=r.value, tolerance=r.tolerance)
+        end
     end
     println(ok ? "ALL PASS" : "SOME CHECKS FAILED")
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_group") ? 0 : 1)

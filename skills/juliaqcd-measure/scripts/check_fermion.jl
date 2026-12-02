@@ -2,6 +2,8 @@
 # and the meson correlators of QCDMeasurements are correct on a small
 # lattice, before measuring an ensemble. Each check prints PASS or FAIL;
 # exit code 1 on any FAIL.
+# json=<path> also writes every check, with its numbers, to a JSON file
+# (CheckReport.jl in juliaqcd-extend).
 #
 #   julia --project=ENV check_fermion.jl colors=3 lattice=4,4,4,6
 #
@@ -39,6 +41,8 @@ include(joinpath(@__DIR__, "FermionReference.jl"))
 import .FermionReference as FR
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "CheckReport.jl"))
+using .CheckReport
 
 const RESULTS = Tuple{String,Bool,String}[]
 
@@ -50,8 +54,9 @@ const RESULTS = Tuple{String,Bool,String}[]
 #   source_shift  meson source one site off in x
 const MUTATION = Ref("none")
 
-function record(name, ok, detail)
+function record(name, ok, detail; values...)
     push!(RESULTS, (name, ok, detail))
+    record_check!(name, ok, detail; values...)
     println("  ", ok ? "PASS" : "FAIL", "  ", rpad(name, 52), detail)
     flush(stdout)
 end
@@ -107,7 +112,7 @@ end
 
 function main(args)
     a = parse_args(args)
-    check_keys(a, ("colors", "csw", "kappa", "lattice", "mutation", "seed", "workdir"))
+    check_keys(a, ("colors", "csw", "json", "kappa", "lattice", "mutation", "seed", "workdir"))
     N = getarg(a, "colors", 3)
     L = getarg(a, "lattice", (4, 4, 4, 6))
     κ = getarg(a, "kappa", 0.11)
@@ -132,7 +137,8 @@ function main(args)
     jq_γ = QCDMeasurements._euclidean_gamma_matrices()
     same = maximum(maximum(abs.(γ[μ] - jq_γ[μ])) for μ in 1:4)
     record("γ: Clifford algebra, Hermitian, equal to JuliaQCD", max(cliff, herm, same) <= 1e-14,
-        @sprintf("Clifford %.1e, Hermitian %.1e, JuliaQCD %.1e", cliff, herm, same))
+        @sprintf("Clifford %.1e, Hermitian %.1e, JuliaQCD %.1e", cliff, herm, same);
+        clifford=cliff, hermitian=herm, juliaqcd=same, tolerance=1e-14)
 
     # rough field in JuliaQCD and in the reference
     F = rough_field(rng, G, L)
@@ -146,7 +152,8 @@ function main(args)
     rt = maximum(abs.(get_fermion(set_fermion!(wil[2], ψ)) .- ψ))
     phases = Tuple(real.(wil[2].f.phases))
     record("spinor round trip and boundary phases", rt == 0 && phases == bc,
-        @sprintf("max |Δψ| = %.1e, phases %s", rt, phases))
+        @sprintf("max |Δψ| = %.1e, phases %s", rt, phases);
+        max_dpsi=rt, phases=phases)
 
     # 3, 4. operators against the reference
     Fcl = FR.clover_fields(F)
@@ -161,14 +168,16 @@ function main(args)
             ok &= term > 1e-3
         end
         record("$name: D ψ and D† ψ equal the reference", ok,
-            @sprintf("relative difference %.1e, %.1e%s", e1, e2, extra))
+            @sprintf("relative difference %.1e, %.1e%s", e1, e2, extra);
+            relative_difference_D=e1, relative_difference_Ddag=e2, tolerance=tol)
     end
 
     # 5. γ5-hermiticity
     for (name, op) in (("Wilson", wil), ("Wilson–clover", clo))
         lhs = spin_apply(FR.GAMMA5, jq_apply(op, spin_apply(FR.GAMMA5, ψ)))
         e = relerr(lhs, jq_apply(op, ψ; dagger=true))
-        record("$name: γ5 D γ5 = D†", e <= tol, @sprintf("relative difference %.1e", e))
+        record("$name: γ5 D γ5 = D†", e <= tol, @sprintf("relative difference %.1e", e);
+            relative_difference=e, tolerance=tol)
     end
 
     # 6. gauge covariance
@@ -180,7 +189,8 @@ function main(args)
         opg = juliaqcd_dirac(Ug; κ, cSW=c, bc)
         op = c == 0 ? wil : clo
         e = relerr(jq_apply(opg, color_apply(ψ)), color_apply(jq_apply(op, ψ)))
-        record("$name: gauge covariance", e <= tol, @sprintf("relative difference %.1e", e))
+        record("$name: gauge covariance", e <= tol, @sprintf("relative difference %.1e", e);
+            relative_difference=e, tolerance=tol)
     end
 
     # 7. free spectrum on a 2x2x2x4 lattice
@@ -190,7 +200,8 @@ function main(args)
     M = FR.dense_matrix(v -> jq_apply(op0s, v), (N, 4, Ls...))
     dev = match_spectra(eigvals(M), FR.free_spectrum(Ls, κ; bc, n=N))
     record("free field: spectrum of D (lattice 2x2x2x4)", dev <= 1e-10,
-        @sprintf("%d eigenvalues, max distance %.1e", size(M, 1), dev))
+        @sprintf("%d eigenvalues, max distance %.1e", size(M, 1), dev);
+        max_distance=dev, tolerance=1e-10, eigenvalues=size(M, 1))
 
     # 8. free pion correlator
     src = (2, 1, 3, 2)
@@ -206,7 +217,8 @@ function main(args)
         e = relerr(v0[:pseudoscalar], Cf)
         record("free field: pion correlator equals the Fourier sum", e <= 1e-9 && sym <= 1e-12,
             @sprintf("relative difference %.1e (JuliaQCD residual %.0e); C(Δt) − C(L₄−Δt): %.1e",
-                e, res0, sym))
+                e, res0, sym);
+            relative_difference=e, tolerance=1e-9, symmetry=sym, symmetry_tolerance=1e-12)
     end
 
     # 9, 10. meson correlators on the rough field
@@ -228,10 +240,12 @@ function main(args)
         end
         record("$name: 16 channels × 3 momenta = reference", worst <= 1e-9,
             @sprintf("worst %s %.1e; residuals JuliaQCD %.0e, reference %.0e; %.0f s",
-                worst_name, worst, resj, res, time() - t0))
+                worst_name, worst, resj, res, time() - t0);
+            worst=worst, worst_channel=worst_name, tolerance=1e-9)
         pp = real.(jq[:pseudoscalar][:, 1])
         record("$name: pion correlator positive", all(>(0), pp),
-            @sprintf("min C(Δt) = %.2e", minimum(pp)))
+            @sprintf("min C(Δt) = %.2e", minimum(pp));
+            min_correlator=minimum(pp))
     end
 
     ok = all(r -> r[2], RESULTS)
@@ -239,4 +253,4 @@ function main(args)
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_fermion") ? 0 : 1)

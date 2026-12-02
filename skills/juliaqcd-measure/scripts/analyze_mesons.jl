@@ -89,8 +89,13 @@ function main(args)
     keep = Set(Int(k) for k in h["traj"] if k > cut)
     println("== analyze_mesons: ", dir, ", SU($(meta["colors"])) ", join(L, "x"), ", β = ", meta["beta"], ", ",
         mmeta["operator"], " κ = ", mmeta["kappa"], mmeta["csw"] == 0 ? "" : ", c_SW = $(mmeta["csw"])",
+        get(mmeta, "rho", 0.0) > 0 ? ", stout ρ = $(mmeta["rho"]) × $(mmeta["smear_iterations"])" : "",
         ", trajectories > $cut", haskey(opts, "therm") ? " (given)" : " (thermalization cut of monitor.jl)")
-    results = Dict{String,Any}("therm" => cut, "kappa" => mmeta["kappa"], "csw" => mmeta["csw"])
+    sea = haskey(meta, "nf") ? "Nf = $(meta["nf"]), " * (get(mmeta, "unitary", false) ? "unitary point (valence = sea)" :
+        "partially quenched or not recorded (valence differs from the sea κ = $(meta["kappa"]), c_SW = $(meta["csw"]), ρ = $(get(meta, "rho", 0.0)))") :
+        "quenched (pure-gauge configurations)"
+    println("  sea quarks: ", sea)
+    results = Dict{String,Any}("therm" => cut, "kappa" => mmeta["kappa"], "csw" => mmeta["csw"], "sea" => sea)
 
     solver = read_csv(joinpath(dir, "solver.csv"))
     worst_res = maximum(solver["residual"])

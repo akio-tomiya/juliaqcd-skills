@@ -131,17 +131,26 @@ Higher packages depend on lower ones.
     these passed (reported on 2026-11-10: the stored tables, new tables
     from AlgRemez on macOS, and the Nf = 1 and 2 forces against finite
     differences). 1.1.8 adds custom spectral bounds and true-residual
-    checks in the shifted CG; use 1.1.8 or later. RHMC actions and forces
-    exist for staggered and HISQ only; for Wilson-type fermions the parts
+    checks in the shifted CG; use 1.1.8 or later. One-link staggered
+    HMC on 1.1.8 (Nf = 4, and Nf = 2 and 1 by RHMC through
+    `FermiAction(D, Dict("Nf" => nf))`) is tested by `juliaqcd-generate`
+    (`check_hmc_staggered.jl`, 2026-12-02): heat bath, action, and force
+    against a dense reference and a finite difference, the stored tables on
+    the spectrum (15 poles: 1.5e-9; MD, 10 poles: 2.2e-6 at m = 0.1), ΔH
+    ∝ δτ². The tables cover [0.0004, 64] only (m ≥ 0.02); HISQ RHMC is not
+    tested. RHMC actions and forces exist for staggered and HISQ only; for Wilson-type fermions the parts
     (`RHMC` tables, AlgRemez `calc_coefficients`, `shiftedcg`) are there,
     and the action and force must be written. Untested here: before any
     use, compare the RHMC force with a finite difference on a small lattice.
   - Solvers: CG, BiCG, BiCGStab, multishift CG.
-  - Eigenvalues by the Sakurai–Sugiura method (`eigensystem`). In 1.1.4
-    it stops for `GeneralFermion` operators (enabled in 1.1.5 according to
-    its changelog; not checked here), and its fixed acceptance
-    threshold can discard correct eigenvalues. Untested here: compare with
-    a dense diagonalization on a small lattice first.
+  - Eigenvalues by the Sakurai–Sugiura method (`eigensystem`). On the
+    Wilson operator it stops in 1.1.6 and 1.1.8 (checked 2026-12-02 by
+    `check_eigen.jl`): on the fields of `gauge_configuration` at
+    `zero(::WilsonFermion_4D_MPILattice)`, on the older field type with
+    "bicg is not converged. The residual is NaN". Its documentation covers
+    `GeneralFermion` fields (enabled in 1.1.5); that path is not tested
+    here. The acceptance threshold is the keyword `residual_tolerance`
+    (default 1e-8) since 1.1.6.
   - `GeneralFermionAction` for a user-defined operator (force by Enzyme),
     four dimensions only.
   - Standard path: 4D, and 5D for domain wall.
@@ -151,19 +160,24 @@ Higher packages depend on lower ones.
 
   | Measurement | Operators |
   |---|---|
-  | Pion and meson correlators | Wilson, clover, staggered |
+  | Pion and meson correlators | Wilson, clover, staggered. Staggered: the eight local channels M1–M8 (sign masks), tested against a reference by `check_staggered.jl` (1.0.2, 2026-12-02); default boundary phases only |
   | PCAC mass | Wilson, clover |
   | Residual mass | domain wall (Shamir) |
-  | Chiral condensate | Wilson, staggered |
-  | Eigenvalues of D (`EigenvalueMeasurement`) | Wilson and staggered (`fermiontype="Staggered", mass`), Arpack on the sparse matrix; both agreed with a dense diagonalization on a cold 4⁴ field (1.0.2, checked 2026-11-11) |
+  | Chiral condensate | Wilson, staggered. Staggered: (Nf/4) Re Σ r†D⁻¹r/(Nr V) with Z4 noise, default Nf = 2 and mass 0.1; tested against the reference with the same noise (`check_staggered.jl`) |
+  | Eigenvalues of D (`EigenvalueMeasurement`) | Wilson and staggered (`fermiontype="Staggered", mass`), Arpack on the sparse matrix. On the fields of `gauge_configuration` and `load_configuration!` it stops with a MethodError in `construct_sparsematrix` (1.0.2 with LatticeDiracOperators 1.1.6 and 1.1.8, checked 2026-12-02); Wilson works on the older field type `Initialize_Gaugefields(N, 0, L...)`. Staggered stops the same way on the v1 fields (MethodError, `setindex!`); on the older type `which=:SM` stopped at the Arpack iteration limit and `solver="exact"` was right (checked 2026-12-02). `juliaqcd-measure` uses `dirac_matrix` (Wilson, clover; `check_eigen.jl`) and `staggered_dirac_matrix` (`check_staggered.jl`) with Arpack instead |
   | Eigenvalues of M†M (`MdagMSpectrumMeasurement`) | Wilson; others not checked |
 
   `EigenvalueMeasurement(U; fermiontype="Wilson", κ=1, r=1, nev=10,
   which=:SM, isDdagD=false, solver="Arpack", BoundaryCondition=nothing)`
   (QCDMeasurements 1.0.1): `measure` builds D as a sparse matrix and calls
   Arpack `eigs(D; nev, which)`, or `eigs(D†D)` with `isDdagD=true`;
-  `solver="exact"` diagonalizes the dense matrix. The default κ = 1 is not
-  a physical choice: always pass κ.
+  `solver="exact"` diagonalizes the dense matrix and returns the nev
+  eigenvalues of smallest real part, whatever `which` says. The default
+  κ = 1 is not a physical choice: always pass κ. `which=:SM` with the
+  default `ncv` can miss some of the smallest |λ| without a warning (4 of 6
+  rough 4⁴ fields, 2026-12-02); shift-invert (`sigma=0.0`) did not.
+  `fermiontype="WilsonClover"` has no `cSW` keyword (1.5612 inside) and
+  stops in both field types.
 
   Dimension limits, checked with QCDMeasurements 1.0.1:
   `WilsonLoopMeasurement` works in 4D only (in 2D and 3D its constructor
@@ -185,10 +199,15 @@ State these plainly; do not invent APIs for them.
 
 - Gauge groups other than SU(Nc) and U(1): no SO(N), Sp(2N), G₂. See
   `juliaqcd-extend`.
+- Overlap (Neuberger) fermions: no overlap operator in JuliaQCD v1, and
+  none in this plugin. `juliaqcd-extend` ("Overlap fermions") lists the
+  JuliaQCD parts to build one from and has checks for the result
+  (`check_overlap.jl`, against a dense reference on a tiny lattice).
 - QCDMeasurements eigenvalue measurement for operators other than Wilson
-  and staggered (the Hermitian γ₅D, domain wall): not checked.
-  `eigensystem` from LatticeDiracOperators is the candidate, with the
-  caveats above.
+  and staggered (the Hermitian γ₅D, domain wall): not available. For
+  Wilson-type operators, γ₅D and D†D can be built from the tested
+  `dirac_matrix` of `juliaqcd-measure`; `eigensystem` stops on the Wilson
+  operator (above).
 - Readers for openQCD configurations, NERSC before Gaugefields 1.1.12, and
   MILC before 1.1.16. Convert them to ILDG with another tool, or ask the
   JuliaQCD developers.

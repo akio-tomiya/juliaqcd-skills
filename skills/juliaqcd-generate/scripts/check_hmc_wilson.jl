@@ -1,6 +1,8 @@
 # Checks that HMC with two flavors of Wilson or Wilson–clover fermions,
 # optionally on stout-smeared links, is correct on a small lattice, before
 # any production run. Each check prints PASS or FAIL; exit code 1 on any FAIL.
+# json=<path> also writes every check, with its numbers, to a JSON file
+# (CheckReport.jl in juliaqcd-extend).
 # Run check_fermion.jl in juliaqcd-measure first: it tests the operator D
 # itself against the reference.
 #
@@ -36,6 +38,8 @@ include(joinpath(@__DIR__, "stats.jl"))
 include(joinpath(@__DIR__, "fermion_hmc.jl"))
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "CheckReport.jl"))
+using .CheckReport
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-measure", "scripts", "LatticeReference.jl"))
 import .LatticeReference as LR
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-measure", "scripts", "FermionReference.jl"))
@@ -49,8 +53,9 @@ const RESULTS = Tuple{String,Bool,String}[]
 #   phi_D         the heat bath sets φ = D ξ instead of D† ξ
 const MUTATION = Ref("none")
 
-function record(name, ok, detail)
+function record(name, ok, detail; values...)
     push!(RESULTS, (name, ok, detail))
+    record_check!(name, ok, detail; values...)
     println("  ", ok ? "PASS" : "FAIL", "  ", rpad(name, 52), detail)
     flush(stdout)
 end
@@ -98,7 +103,7 @@ maxdiff(a, b) = maximum(maximum(abs, a[μ][I] - b[μ][I]) for μ in eachindex(a)
 
 function main(args)
     a = parse_args(args)
-    check_keys(a, ("colors", "csw", "kappa", "lattice", "mutation", "ntraj", "rho", "seed", "smear_iterations", "therm", "workdir"))
+    check_keys(a, ("colors", "csw", "json", "kappa", "lattice", "mutation", "ntraj", "rho", "seed", "smear_iterations", "therm", "workdir"))
     for key in ("kappa", "csw")
         haskey(a, key) || error("$key=... is required (use the production value; csw=0 for plain Wilson)")
     end
@@ -133,24 +138,29 @@ function main(args)
     xi2 = refresh!(f, U0, seed, 1)
     S = fermion_action_value(f, U0)
     ncomp = 4N * V
-    record("S_F after the heat bath = |ξ|²", abs(S - xi2) < 1e-8 * xi2, @sprintf("S_F = %.10g, |ξ|² = %.10g", S, xi2))
-    record("|ξ|² / (4 N V) = 1", abs(xi2 / ncomp - 1) < 5 / sqrt(ncomp), @sprintf("%.4f (±%.4f)", xi2 / ncomp, 1 / sqrt(ncomp)))
+    record("S_F after the heat bath = |ξ|²", abs(S - xi2) < 1e-8 * xi2, @sprintf("S_F = %.10g, |ξ|² = %.10g", S, xi2);
+        S_F=S, xi2=xi2, relative_tolerance=1e-8)
+    record("|ξ|² / (4 N V) = 1", abs(xi2 / ncomp - 1) < 5 / sqrt(ncomp), @sprintf("%.4f (±%.4f)", xi2 / ncomp, 1 / sqrt(ncomp));
+        ratio=xi2 / ncomp, expected=1.0, standard_deviation=1 / sqrt(ncomp), max_sigma=5)
 
     # 2. S_F against the reference
     Vlinks = LR.from_host(host_links(fermion_links!(f, U0), joinpath(workdir, "V.jld2")))
     phi = fermion_array(f.phi)
     z = reference_DdagD_solve(Vlinks, phi; o.kappa, o.csw)
     Sref = real(dot(phi, z))
-    record("S_F = φ†(D†D)⁻¹φ of the reference", abs(S - Sref) < 1e-8 * abs(Sref), @sprintf("S_F = %.10g, reference %.10g", S, Sref))
+    record("S_F = φ†(D†D)⁻¹φ of the reference", abs(S - Sref) < 1e-8 * abs(Sref), @sprintf("S_F = %.10g, reference %.10g", S, Sref);
+        S_F=S, reference=Sref, relative_tolerance=1e-8)
 
     # 3. stout links
     if o.rho > 0
         thin = LR.from_host(host_links(U0, joinpath(workdir, "U.jld2")))
         d = maxdiff(Vlinks, reference_stout(thin, o.rho, o.smear_iterations))
-        record("stout links = reference", d < 1e-12, @sprintf("max difference %.1e", d))
+        record("stout links = reference", d < 1e-12, @sprintf("max difference %.1e", d);
+            max_difference=d, tolerance=1e-12)
         f0 = fermion_setup(U0; o.kappa, o.csw, rho=1e-300, o.smear_iterations)
         d0 = maxdiff(LR.from_host(host_links(fermion_links!(f0, U0), joinpath(workdir, "V0.jld2"))), thin)
-        record("stout with ρ → 0 leaves the links", d0 < 1e-14, @sprintf("max difference %.1e", d0))
+        record("stout with ρ → 0 leaves the links", d0 < 1e-14, @sprintf("max difference %.1e", d0);
+            max_difference=d0, tolerance=1e-14)
     end
 
     # 4. κ = 0
@@ -160,7 +170,8 @@ function main(args)
     F = initialize_TA_Gaugefields(U0)
     Gaugefields.md_force!(F, fz.provider, U0, ws)
     fmax = maximum(maximum(abs, LM.gather_and_bcast_matrix(F[μ].a)) for μ in 1:4)
-    record("κ = 0: fermion force = 0", fmax < 1e-12, @sprintf("max |F| = %.1e", fmax))
+    record("κ = 0: fermion force = 0", fmax < 1e-12, @sprintf("max |F| = %.1e", fmax);
+        max_force=fmax, tolerance=1e-12)
 
     # 5. reversibility (φ fixed)
     md_f = make_fermion_md(U0, beta, f; steps=10)
@@ -177,7 +188,8 @@ function main(args)
     # tolerance (residual ≈ √eps_CG = 1e-7), not to rounding; a non-symmetric
     # integrator breaks it at O(δτ) ≈ 1e-2.
     record("reversibility (to the solver tolerance)", dU < 1e-7 && dHs < 1e-8 * abs(rf.initial_hamiltonian),
-        @sprintf("max|ΔU| = %.1e, |ΔH(+τ) + ΔH(-τ)| = %.1e", dU, dHs))
+        @sprintf("max|ΔU| = %.1e, |ΔH(+τ) + ΔH(-τ)| = %.1e", dU, dHs);
+        max_dU=dU, max_dU_tolerance=1e-7, dH_sum=dHs, dH_sum_tolerance=1e-8 * abs(rf.initial_hamiltonian))
 
     # 6. ΔH scaling
     stepslist = (4, 8, 16, 32)
@@ -196,7 +208,8 @@ function main(args)
     y = log.(rms)[end-2:end]
     slope = sum((x .- sum(x) / 3) .* (y .- sum(y) / 3)) / sum(abs2, x .- sum(x) / 3)
     record("rms ΔH ∝ δτ² with the fermion force", 1.8 < slope < 2.2,
-        @sprintf("slope %.3f from rms ΔH = %s", slope, join((@sprintf("%.2e", v) for v in rms), ", ")))
+        @sprintf("slope %.3f from rms ΔH = %s", slope, join((@sprintf("%.2e", v) for v in rms), ", "));
+        slope=slope, slope_range=[1.8, 2.2], steps=collect(stepslist), rms_dH=rms)
 
     # 7. short chain
     U = copy_configuration(U0)
@@ -213,18 +226,20 @@ function main(args)
     end
     e = gamma_method(emdH)
     record("<exp(-ΔH)> = 1", abs(e.mean - 1) < 4e.error,
-        @sprintf("%.4f ± %.4f, acceptance %.2f, %.2f s per trajectory", e.mean, e.error, nacc / (ntraj - therm), t / ntraj))
+        @sprintf("%.4f ± %.4f, acceptance %.2f, %.2f s per trajectory", e.mean, e.error, nacc / (ntraj - therm), t / ntraj);
+        mean=e.mean, error=e.error, expected=1.0, max_sigma=4, acceptance=nacc / (ntraj - therm), seconds_per_trajectory=t / ntraj)
     links = host_links(U, joinpath(workdir, "chain.jld2"))
     worst = 0.0
     for l in links, idx in CartesianIndices(size(l)[3:end])
         r = ingroup_residual(SU(N), l[:, :, idx])
         worst = max(worst, r.unitarity, r.determinant)
     end
-    record("links in SU($N) after $ntraj trajectories", worst < 1e-10, @sprintf("max residual %.1e", worst))
+    record("links in SU($N) after $ntraj trajectories", worst < 1e-10, @sprintf("max residual %.1e", worst);
+        max_residual=worst, tolerance=1e-10)
 
     ok = all(r -> r[2], RESULTS)
     println(ok ? "ALL PASS" : "SOME CHECKS FAILED")
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_hmc_wilson") ? 0 : 1)

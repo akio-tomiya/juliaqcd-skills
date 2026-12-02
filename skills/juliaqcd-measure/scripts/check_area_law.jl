@@ -9,6 +9,8 @@
 #
 # Optional: lattice=16,16 ntraj=20000 every=5 rmax=3 seed=12. About a minute
 # for SU(2) on 16×16, most of it compilation. Exit code 1 on FAIL.
+# json=<path> also writes the checks, with their numbers, to a JSON file
+# (CheckReport.jl in juliaqcd-extend).
 #
 # u(β) is computed twice: from the Bessel-determinant formula for the SU(N)
 # one-link integral, z(β) = Σ_l det[I_{l+i-j}(β/N)], u = d log z / dβ, and
@@ -23,6 +25,8 @@ include(joinpath(@__DIR__, "measure_common.jl"))
 include(joinpath(@__DIR__, "analysis.jl"))
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "CheckReport.jl"))
+using .CheckReport
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-generate", "scripts", "known_values.jl"))
 
 besseli(n, x::BigFloat) = (n = abs(n); sum((x / 2)^(2k + n) / (factorial(big(k)) * factorial(big(k + n))) for k in 0:200))
@@ -42,7 +46,7 @@ end
 
 function main(args)
     a = parse_args(args)
-    check_keys(a, ("beta", "colors", "every", "lattice", "ntraj", "rmax", "seed"))
+    check_keys(a, ("beta", "colors", "every", "json", "lattice", "ntraj", "rmax", "seed"))
     N = getarg(a, "colors", 2)
     haskey(a, "beta") || error("beta=... is required")
     beta = getarg(a, "beta", 4.0)
@@ -59,6 +63,8 @@ function main(args)
     println("== check_area_law: SU($N), lattice ", join(L, "x"), ", β = $beta")
     ok_u = abs(u - umc) < 4umc_err
     println("  ", ok_u ? "PASS" : "FAIL", @sprintf("  u(β) = %.6f (Bessel determinant), %.6f ± %.6f (Haar Monte Carlo)", u, umc, umc_err))
+    record_check!("u(β): Bessel determinant = Haar Monte Carlo", ok_u, @sprintf("%.6f, %.6f ± %.6f", u, umc, umc_err);
+        u_exact=u, u_monte_carlo=umc, error=umc_err, max_sigma=4)
 
     U = gauge_configuration(L; colors=N, start=:hot, seed, process_grid=(1, 1))
     md = md_driver(U, wilson_action(U, beta); steps=10, trajectory_length=1.0, integrator=QPQ())
@@ -86,9 +92,12 @@ function main(args)
     end
     ok_w = worst < 3.5
     println("  ", ok_w ? "PASS" : "FAIL", @sprintf("  W(R,T) = u^(RT), largest deviation %.1fσ", worst))
+    record_check!("W(R,T) = u^(RT)", ok_w, @sprintf("largest deviation %.1fσ", worst);
+        largest_sigma=worst, max_sigma=3.5, W=[W[R, :] for R in 1:rmax], W_error=[We[R, :] for R in 1:rmax],
+        acceptance=acc / ntraj, measurements=length(samples))
     ok = ok_u && ok_w
     println(ok ? "ALL PASS" : "SOME CHECKS FAILED")
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_area_law") ? 0 : 1)

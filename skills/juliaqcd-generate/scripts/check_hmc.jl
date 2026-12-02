@@ -1,5 +1,7 @@
 # Checks that pure-gauge HMC is correct on a small lattice, before any
 # production run. Each check prints PASS or FAIL; exit code 1 on any FAIL.
+# json=<path> also writes every check, with its numbers, to a JSON file
+# (CheckReport.jl in juliaqcd-extend).
 #
 #   julia --project=ENV check_hmc.jl colors=3 lattice=4,4,4,4
 #   julia --project=ENV check_hmc.jl colors=2 lattice=4,4,4
@@ -31,6 +33,8 @@ include(joinpath(@__DIR__, "common.jl"))
 include(joinpath(@__DIR__, "stats.jl"))
 include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "GaugeGroups.jl"))
 using .GaugeGroups
+include(joinpath(@__DIR__, "..", "..", "juliaqcd-extend", "scripts", "CheckReport.jl"))
+using .CheckReport
 include(joinpath(@__DIR__, "known_values.jl"))
 
 const RESULTS = Tuple{String,Bool,String}[]
@@ -58,8 +62,9 @@ sigma_for() = MUTATION[] == "sigma_only" ? sqrt(2.0) : 1.0
 make_md(U, beta; steps, tau=1.0) =
     md_driver(U, action_for(U, beta); steps, trajectory_length=tau, integrator=integrator_for())
 
-function record(name, ok, detail)
+function record(name, ok, detail; values...)
     push!(RESULTS, (name, ok, detail))
+    record_check!(name, ok, detail; values...)
     println("  ", ok ? "PASS" : "FAIL", "  ", rpad(name, 56), detail)
     flush(stdout)
 end
@@ -90,7 +95,7 @@ end
 
 function main(args)
     a = parse_args(args)
-    check_keys(a, ("colors", "lattice", "mutation", "ntraj", "seed", "therm", "workdir"))
+    check_keys(a, ("colors", "json", "lattice", "mutation", "ntraj", "seed", "therm", "workdir"))
     colors = getarg(a, "colors", 3)
     lattice = getarg(a, "lattice", (4, 4, 4, 4))
     ntraj = getarg(a, "ntraj", 300)
@@ -122,7 +127,8 @@ function main(args)
     dU = maximum(maximum(abs, l1 - l0) for (l0, l1) in zip(links0, links1))
     dHsum = abs(rf.delta_hamiltonian + rb.delta_hamiltonian)
     record("reversibility", dU < 1e-10 && dHsum < 1e-8 * abs(rf.initial_hamiltonian),
-        @sprintf("max|ΔU| = %.1e, |ΔH(+τ) + ΔH(-τ)| = %.1e", dU, dHsum))
+        @sprintf("max|ΔU| = %.1e, |ΔH(+τ) + ΔH(-τ)| = %.1e", dU, dHsum);
+        max_dU=dU, max_dU_tolerance=1e-10, dH_sum=dHsum, dH_sum_tolerance=1e-8 * abs(rf.initial_hamiltonian))
 
     # 2. ΔH scaling with the step size. A single (U, P) can show |ΔH| that is
     # not monotonic in δτ, because the δτ² and δτ⁴ terms can cancel; the rms
@@ -144,7 +150,8 @@ function main(args)
     y = log.(rms)[end-2:end]
     slope = sum((x .- sum(x) / 3) .* (y .- sum(y) / 3)) / sum(abs2, x .- sum(x) / 3)
     record("rms ΔH ∝ δτ²", 1.8 < slope < 2.2,
-        @sprintf("slope %.3f from rms ΔH = %s", slope, join((@sprintf("%.2e", v) for v in rms), ", ")))
+        @sprintf("slope %.3f from rms ΔH = %s", slope, join((@sprintf("%.2e", v) for v in rms), ", "));
+        slope=slope, slope_range=[1.8, 2.2], steps=collect(stepslist), rms_dH=rms)
 
     # 3 and 7. intermediate β run
     mid = chain(lattice, N, beta_mid; ntraj, therm, steps=20, seed=seed + 10)
@@ -156,15 +163,18 @@ function main(args)
             worst = max(worst, r.unitarity, r.determinant)
         end
     end
-    record("links in SU($N) after $ntraj trajectories", worst < 1e-10, @sprintf("max residual %.1e", worst))
+    record("links in SU($N) after $ntraj trajectories", worst < 1e-10, @sprintf("max residual %.1e", worst);
+        max_residual=worst, tolerance=1e-10)
     e = gamma_method(mid.emdH)
     record("<exp(-ΔH)> = 1 at β = $beta_mid", abs(e.mean - 1) < 4e.error,
-        @sprintf("%.4f ± %.4f, acceptance %.2f", e.mean, e.error, mid.acceptance))
+        @sprintf("%.4f ± %.4f, acceptance %.2f", e.mean, e.error, mid.acceptance);
+        mean=e.mean, error=e.error, expected=1.0, max_sigma=4, acceptance=mid.acceptance)
 
     # 4. β = 0
     zero = chain(lattice, N, 0.0; ntraj, therm, steps=10, seed=seed + 20)
     z = gamma_method(zero.plaq)
-    record("β = 0: <P> = 0", abs(z.mean) < 4z.error, @sprintf("%.5f ± %.5f", z.mean, z.error))
+    record("β = 0: <P> = 0", abs(z.mean) < 4z.error, @sprintf("%.5f ± %.5f", z.mean, z.error);
+        mean=z.mean, error=z.error, expected=0.0, max_sigma=4)
 
     # 5. strong coupling
     beta_s = N == 2 ? 0.4 : 0.1 * N^2
@@ -173,7 +183,8 @@ function main(args)
     u, uerr = one_link_u(N, beta_s)
     sig = sqrt(s.error^2 + uerr^2)
     record("strong coupling β = $beta_s: <P> = u(β)", abs(s.mean - u) < 4sig,
-        @sprintf("<P> = %.5f ± %.5f, u = %.5f ± %.5f (%.1fσ)", s.mean, s.error, u, uerr, abs(s.mean - u) / sig))
+        @sprintf("<P> = %.5f ± %.5f, u = %.5f ± %.5f (%.1fσ)", s.mean, s.error, u, uerr, abs(s.mean - u) / sig);
+        beta=beta_s, mean=s.mean, error=s.error, expected=u, expected_error=uerr, sigma=abs(s.mean - u) / sig, max_sigma=4)
 
     # 6. weak coupling
     beta_w = (N^2 - 1) / (0.05 * d)
@@ -182,11 +193,12 @@ function main(args)
     pred = (N^2 - 1) / (d * beta_w)
     ratio = (1 - w.mean) / pred
     record("weak coupling β = $(round(beta_w; digits=2)): 1-<P> = (N²-1)/(dβ)", abs(ratio - 1) < 0.1,
-        @sprintf("1-<P> = %.5f ± %.5f, leading order %.5f, ratio %.3f", 1 - w.mean, w.error, pred, ratio))
+        @sprintf("1-<P> = %.5f ± %.5f, leading order %.5f, ratio %.3f", 1 - w.mean, w.error, pred, ratio);
+        beta=beta_w, one_minus_P=1 - w.mean, error=w.error, leading_order=pred, ratio=ratio, ratio_tolerance=0.1)
 
     ok = all(r -> r[2], RESULTS)
     println(ok ? "ALL PASS" : "SOME CHECKS FAILED")
     return ok
 end
 
-exit(main(ARGS) ? 0 : 1)
+exit(run_with_report(main, ARGS, "check_hmc") ? 0 : 1)
