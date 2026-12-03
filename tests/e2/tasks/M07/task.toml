@@ -1,0 +1,6 @@
+family = "M"
+title = "staggered chiral condensate (1/V) Tr D^-1, m = 0.05, exact, SU(3) 4^4"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.3
+solve_minutes = 1

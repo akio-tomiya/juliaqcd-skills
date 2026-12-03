@@ -1,0 +1,6 @@
+family = "A"
+title = "ground-state mass with error from per-configuration correlators"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.2
+solve_minutes = 0.2

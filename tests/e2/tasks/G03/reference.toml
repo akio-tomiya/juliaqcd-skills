@@ -1,0 +1,6 @@
+# colors=3 lattice=4x4x4x4 beta=2.2 c1=-0.331 sweeps=3000 therm=300 seed=24
+# chains = 4, measured sweeps = 12000, bins = 80
+plaquette = 0.5999156442
+plaquette_error = 0.0002646580
+rectangle = 0.3567148761
+rectangle_error = 0.0004562857

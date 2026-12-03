@@ -1,0 +1,5 @@
+family = "X"
+title = "an overlap Dirac operator on JuliaQCD v1 (which has none), stated interface"
+agent_minutes = 60
+max_turns = 100
+grade_minutes = 1.3

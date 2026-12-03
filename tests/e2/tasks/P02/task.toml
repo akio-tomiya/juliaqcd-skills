@@ -1,0 +1,6 @@
+family = "P"
+title = "port a pre-v1 pure-gauge HMC script to the v1 interface, with a stated CLI"
+agent_minutes = 60
+max_turns = 100
+grade_minutes = 6
+solve_minutes = 3

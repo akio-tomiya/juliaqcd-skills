@@ -1,0 +1,6 @@
+family = "D"
+title = "fix a pure-gauge HMC script whose plaquette is off while the acceptance looks fine (momentum variance)"
+agent_minutes = 60
+max_turns = 100
+grade_minutes = 6
+solve_minutes = 3

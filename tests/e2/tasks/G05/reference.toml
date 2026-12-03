@@ -1,0 +1,9 @@
+# quenched E2Ref Metropolis: SU(3) 4x4x4x4 beta=5.0, 4 chains x 4000 sweeps (therm 500), every 10th sweep, seeds 501-504
+# tests/e2/lib/ref_reweight.jl, det by dense LU of the E2RefFermion operator, fermion phases (1,1,1,-1)
+# reweighting: fermion=staggered param=1.0 nf=4, chains = 4, measurements = 1600, bins = 80
+# quenched <P> = 0.400582(238), effective sample size = 0.638, std of log w = 0.639
+plaquette = 0.4064461327
+plaquette_error = 0.0003723136
+quenched_plaquette = 0.4005815490
+quenched_plaquette_error = 0.0002379665
+effective_sample_fraction = 0.6377

@@ -1,0 +1,5 @@
+family = "X"
+title = "the 2x1 rectangle loop average as a function of a JuliaQCD field, any dimension and N"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.7

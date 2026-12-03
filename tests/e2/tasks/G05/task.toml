@@ -1,0 +1,6 @@
+family = "G"
+title = "HMC with one unrooted staggered field (four tastes), SU(3) 4^4, vs exact-determinant reweighting (script with a stated CLI)"
+agent_minutes = 90
+max_turns = 120
+grade_minutes = 9
+solve_minutes = 6

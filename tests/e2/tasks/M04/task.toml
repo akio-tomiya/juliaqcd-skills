@@ -1,0 +1,6 @@
+family = "M"
+title = "pion correlator of Wilson fermions (kappa = 0.12, antiperiodic in time), SU(3) 4^3x8"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.5
+solve_minutes = 1

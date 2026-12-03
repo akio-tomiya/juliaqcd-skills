@@ -1,0 +1,6 @@
+family = "M"
+title = "the 6 eigenvalues of the Wilson operator with smallest |lambda| (kappa = 0.15), SU(3) 4^4"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.6
+solve_minutes = 1

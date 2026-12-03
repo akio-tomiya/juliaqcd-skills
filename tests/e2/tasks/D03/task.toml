@@ -1,0 +1,6 @@
+family = "D"
+title = "fix a Wilson pion-correlator script that disagrees with the free field (boundary phase)"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.7
+solve_minutes = 1

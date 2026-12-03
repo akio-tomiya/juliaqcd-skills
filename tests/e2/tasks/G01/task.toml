@@ -1,0 +1,6 @@
+family = "G"
+title = "HMC for SU(3) 4^4 with the Wilson gauge action (script with a stated CLI)"
+agent_minutes = 60
+max_turns = 100
+grade_minutes = 10
+solve_minutes = 3

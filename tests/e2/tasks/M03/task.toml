@@ -1,0 +1,6 @@
+family = "M"
+title = "clover energy density and topological charge of two SU(3) 4^4 configurations"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.1
+solve_minutes = 1

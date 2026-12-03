@@ -1,0 +1,6 @@
+family = "P"
+title = "port a legacy-API measurement script (plaquette, Polyakov loop, clover E and Q) to v1"
+agent_minutes = 40
+max_turns = 80
+grade_minutes = 0.7
+solve_minutes = 0.5

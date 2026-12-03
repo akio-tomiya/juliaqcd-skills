@@ -1,0 +1,6 @@
+family = "A"
+title = "mean and error of a plaquette history with a transient"
+agent_minutes = 20
+max_turns = 40
+grade_minutes = 0.1
+solve_minutes = 0.1

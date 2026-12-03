@@ -1,0 +1,6 @@
+family = "M"
+title = "Wilson loops W(R,T), R,T <= 2, of two SU(2) 4^3x6 configurations"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.1
+solve_minutes = 0.5

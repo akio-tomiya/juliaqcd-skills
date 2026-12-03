@@ -1,0 +1,5 @@
+family = "X"
+title = "gauge transformation of a JuliaQCD field by a given g(x)"
+agent_minutes = 30
+max_turns = 60
+grade_minutes = 0.5

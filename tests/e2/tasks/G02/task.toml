@@ -1,0 +1,6 @@
+family = "G"
+title = "HMC for SU(2) on a 6^3 lattice in three dimensions, Wilson gauge action (script with a stated CLI)"
+agent_minutes = 60
+max_turns = 100
+grade_minutes = 2
+solve_minutes = 3
